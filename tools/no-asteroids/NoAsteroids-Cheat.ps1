@@ -4,7 +4,7 @@
 # Nutzung: in PowerShell ausfuehren. Es fragt dann: 1 = installieren, 2 = entfernen.
 
 $ErrorActionPreference = 'Stop'
-$NA_VERSION = '1.0'
+$NA_VERSION = '1.1'
 
 $CHEAT_JS = @'
 /* NA-Cheatmenue fuer "No Asteroids" \u2013 nur Solo/Offline.
@@ -351,12 +351,50 @@ function Json-Read([string]$text) {
     $s.MaxJsonLength = [int]::MaxValue; $s.RecursionLimit = 1000
     return $s.DeserializeObject($text)
 }
+# Eigener JSON-Schreiber (der eingebaute stolpert ueber PowerShell-Objekthuellen)
+function Json-Str([string]$s) {
+    if ($s -notmatch '[\\"\x00-\x1f]') { return '"' + $s + '"' }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    foreach ($ch in $s.ToCharArray()) {
+        $c = [int]$ch
+        if ($ch -eq '"') { [void]$sb.Append('\"') }
+        elseif ($ch -eq '\') { [void]$sb.Append('\\') }
+        elseif ($c -lt 32) { [void]$sb.Append('\u' + $c.ToString('x4')) }
+        else { [void]$sb.Append($ch) }
+    }
+    [void]$sb.Append('"')
+    return $sb.ToString()
+}
+function Json-W($sb, $o) {
+    if ($o -is [System.Management.Automation.PSObject]) { $o = $o.psobject.BaseObject }
+    if ($null -eq $o) { [void]$sb.Append('null'); return }
+    if ($o -is [string]) { [void]$sb.Append((Json-Str $o)); return }
+    if ($o -is [bool]) { if ($o) { [void]$sb.Append('true') } else { [void]$sb.Append('false') }; return }
+    if ($o -is [System.Collections.IDictionary]) {
+        [void]$sb.Append('{'); $first = $true
+        foreach ($k in @($o.Keys)) {
+            if (-not $first) { [void]$sb.Append(',') }; $first = $false
+            [void]$sb.Append((Json-Str ([string]$k))); [void]$sb.Append(':')
+            Json-W $sb $o[$k]
+        }
+        [void]$sb.Append('}'); return
+    }
+    if ($o -is [System.Collections.IEnumerable]) {
+        [void]$sb.Append('['); $first = $true
+        foreach ($x in $o) {
+            if (-not $first) { [void]$sb.Append(',') }; $first = $false
+            Json-W $sb $x
+        }
+        [void]$sb.Append(']'); return
+    }
+    if ($o -is [System.IFormattable]) { [void]$sb.Append($o.ToString($null, [System.Globalization.CultureInfo]::InvariantCulture)); return }
+    [void]$sb.Append((Json-Str ([string]$o)))
+}
 function Json-Write($obj) {
-    if ($PSVersionTable.PSVersion.Major -ge 6) { return ($obj | ConvertTo-Json -Depth 100 -Compress) }
-    Add-Type -AssemblyName System.Web.Extensions
-    $s = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-    $s.MaxJsonLength = [int]::MaxValue; $s.RecursionLimit = 1000
-    return $s.Serialize($obj)
+    $sb = New-Object System.Text.StringBuilder
+    Json-W $sb $obj
+    return $sb.ToString()
 }
 
 # --- ASAR lesen ---
@@ -551,7 +589,8 @@ function Install {
             $out.Write($newJs, 0, $newJs.Length)
         } finally { $out.Close() }
     } finally { $src.br.Close() }
-    Move-Item -LiteralPath $tmp -Destination $asar -Force
+    Remove-Item -LiteralPath $asar -Force
+    Move-Item -LiteralPath $tmp -Destination $asar
 
     # Electron-Integritaetspruefung? Dann abschalten (sonst startet das Spiel nicht)
     if (Test-Path -LiteralPath $exe) {
