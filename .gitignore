@@ -13,3 +13,7 @@ mobile/android/
 # Python-Werkzeuge (tools/assets/**)
 __pycache__/
 .claude/
+
+# Mod-Manager AIs Wet Dream (modmanager/)
+modmanager/node_modules/
+modmanager/dist/

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>AIs Wet Dream</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="seite">
+      <div class="logo">
+        <img src="logo.svg" alt="" width="34" height="34">
+        <div><b><span class="ki">AI</span>s Wet Dream</b><small id="appVersion">Mod-Manager</small></div>
+      </div>
+      <nav class="nav" id="nav">
+        <button data-ansicht="entdecken" class="aktiv"><span class="ico">◆</span>Entdecken</button>
+        <button data-ansicht="installiert"><span class="ico">▣</span>Installiert <em id="zahlInstalliert"></em></button>
+        <button data-ansicht="admin"><span class="ico">⚿</span>Admin <em id="adminMarke"></em></button>
+      </nav>
+      <div class="spieleKopf">
+        <span>Spiele</span>
+        <button class="mini" id="btnErkennen" title="Installierte Spiele neu suchen">⟳</button>
+      </div>
+      <input class="suche klein" id="spielSuche" placeholder="Spiel suchen …">
+      <div class="spieleListe" id="spieleListe"></div>
+      <div class="fuss" id="fuss"></div>
+    </aside>
+
+    <main class="haupt">
+      <div class="banner" id="banner" hidden></div>
+      <section id="inhalt"></section>
+    </main>
+  </div>
+
+  <div class="schleier" id="schleier" hidden>
+    <div class="dialog" id="dialog" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <div class="fortschritt" id="fortschritt" hidden>
+    <div class="ftext" id="ftext"></div>
+    <div class="fbalken"><i id="fbalken"></i></div>
+  </div>
+  <div class="toasts" id="toasts"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
