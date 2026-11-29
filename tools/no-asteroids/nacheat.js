@@ -1,0 +1,307 @@
+/* NA-Cheatmenue fuer "No Asteroids" – nur Solo/Offline.
+   Entf = Menue auf/zu. Wird vom Patcher als Inline-Skript in index.html eingebaut.
+   Haken im Spielcode (vom Patcher gesetzt):
+     globalThis.__naGame  = Spielobjekt (State, coop, changed() ...)
+     globalThis.__naApi   = Listen (Skills, Upgrades, Erze ...)
+     globalThis.__naMul(t)  -> Preisfaktor fuer Erz t
+     globalThis.__naFree(g) -> true = Kauf kostet nichts */
+(function () {
+  'use strict';
+  if (globalThis.__naCheatLoaded) return;
+  globalThis.__naCheatLoaded = true;
+
+  var KEY = 'na-cheat-v1';
+  var S = { pct: {}, free: false, inf: false, infAmount: 100000000, blockAch: true };
+  try { var saved = JSON.parse(localStorage.getItem(KEY) || '{}'); for (var k in saved) S[k] = saved[k]; } catch (e) {}
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  var used = false; // in dieser Sitzung schon gecheatet?
+
+  function game() { return globalThis.__naGame || null; }
+  function api() { return globalThis.__naApi || {}; }
+  function get(fn) { try { return fn(); } catch (e) { return undefined; } }
+  function online(g) {
+    g = g || game();
+    if (!g) return false;
+    var c = get(function () { return g.coop; });
+    if (!c) return false;
+    return !!(get(function () { return c.hosting; }) || get(function () { return c.client; }));
+  }
+  function active() { var g = game(); return !!(g && g.state && !online(g)); }
+  function anyCheatOn() {
+    if (S.free || S.inf) return true;
+    for (var k in S.pct) if (S.pct[k]) return true;
+    return false;
+  }
+
+  // ---- Haken, die der Spielcode aufruft ----
+  globalThis.__naMul = function (t) {
+    if (!active()) return 1;
+    var p = S.pct[t];
+    if (!p) return 1;
+    return Math.max(0, 1 + p / 100);
+  };
+  globalThis.__naFree = function (g) {
+    if (!S.free) return false;
+    if (online(g)) return false;
+    used = true;
+    return true;
+  };
+
+  // ---- Hilfen ----
+  function fmt(n) { n = Math.floor(Number(n) || 0); return n.toLocaleString('de-DE'); }
+  function list(x) { if (!x) return []; if (Array.isArray(x)) return x; return Object.keys(x).map(function (k) { return x[k]; }); }
+  function nameOf(d) { var n = get(function () { return d.name; }); return (typeof n === 'string' && n) ? n : d.id; }
+  function apply(statsToo) {
+    var g = game(); if (!g) return;
+    used = true;
+    if (statsToo && typeof g.shiftStats === 'function') { try { g.stats = g.shiftStats(); } catch (e) {} }
+    try { g.changed(); } catch (e) { try { g.refreshHub && g.refreshHub(); } catch (e2) {} }
+    render();
+  }
+  var LABELS = {
+    luck: 'Glück', power: 'Schlagkraft', rate: 'Tempo', radius: 'Radius', air: 'Luft', cargo: 'Ladung',
+    yield: 'Ausbeute', buyers: 'Händler', legs: 'Beine', jet: 'Jetpack', tether: 'Seil', scan: 'Scanner',
+    lamp: 'Lampe', compact: 'Verdichter', caliber: 'Kaliber', hold: 'Magazin', blast: 'Sprengkraft', stock: 'Vorrat'
+  };
+  function label(d) { var n = nameOf(d); return (n === d.id && LABELS[d.id]) ? LABELS[d.id] : n; }
+
+  // ---- Oberflaeche ----
+  var css = '' +
+    '#nacheat{position:fixed;top:4vh;right:2vw;width:min(560px,94vw);max-height:92vh;overflow:auto;z-index:2147483647;' +
+    'background:rgba(12,16,24,.97);color:#e8eef7;font:14px/1.35 system-ui,Segoe UI,sans-serif;border:1px solid #3b82f6;' +
+    'border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.6);padding:12px 14px;user-select:none}' +
+    '#nacheat[hidden]{display:none}#nacheat h2{margin:0 0 4px;font-size:18px;color:#93c5fd}' +
+    '#nacheat .sub{color:#94a3b8;font-size:12px;margin-bottom:8px}' +
+    '#nacheat details{border-top:1px solid #1e293b;padding:6px 0}#nacheat summary{cursor:pointer;font-weight:600;color:#bfdbfe}' +
+    '#nacheat .row{display:flex;align-items:center;gap:6px;margin:4px 0}#nacheat .row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '#nacheat button{background:#1e3a8a;color:#fff;border:0;border-radius:6px;padding:4px 9px;cursor:pointer;font:inherit}' +
+    '#nacheat button:hover{background:#2563eb}#nacheat button.red{background:#7f1d1d}#nacheat button.red:hover{background:#b91c1c}' +
+    '#nacheat input[type=number]{width:92px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:6px;padding:3px 6px;font:inherit}' +
+    '#nacheat input[type=range]{flex:1.3}#nacheat .pct{width:58px;text-align:right;font-variant-numeric:tabular-nums}' +
+    '#nacheat .lv{width:62px;text-align:center;font-variant-numeric:tabular-nums}#nacheat label.tg{display:flex;gap:6px;align-items:center;margin:4px 0;cursor:pointer}' +
+    '#nacheat .warn{background:#7f1d1d;padding:8px;border-radius:8px;margin:6px 0}#nacheat .ok{color:#86efac}';
+  var panel = null;
+
+  function el(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    if (attrs) for (var a in attrs) {
+      if (a === 'text') e.textContent = attrs[a];
+      else if (a.slice(0, 2) === 'on') e.addEventListener(a.slice(2), attrs[a]);
+      else e.setAttribute(a, attrs[a]);
+    }
+    (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+    return e;
+  }
+  var openSections = { geld: true };
+  function section(id, title, body) {
+    var d = el('details', null, [el('summary', { text: title })].concat(body));
+    if (openSections[id]) d.open = true;
+    d.addEventListener('toggle', function () { openSections[id] = d.open; });
+    return d;
+  }
+
+  function levelRow(d, getObj, statsToo) {
+    var obj = getObj(); if (!obj) return null;
+    var max = Number(d.max); if (!isFinite(max)) max = 99;
+    var cur = Number(obj[d.id]) || 0;
+    function set(v) { var o = getObj(); if (!o) return; o[d.id] = Math.max(0, Math.min(max, Math.round(v))); apply(statsToo); }
+    return el('div', { class: 'row' }, [
+      el('span', { class: 'nm', text: label(d), title: d.id }),
+      el('button', { text: '0', onclick: function () { set(0); } }),
+      el('button', { text: '−', onclick: function () { set((Number(getObj()[d.id]) || 0) - 1); } }),
+      el('span', { class: 'lv', text: cur + ' / ' + max }),
+      el('button', { text: '+', onclick: function () { set((Number(getObj()[d.id]) || 0) + 1); } }),
+      el('button', { text: 'Max', onclick: function () { set(max); } })
+    ]);
+  }
+
+  function render() {
+    if (!panel || panel.hidden) return;
+    var g = game(), A = api(), st = g && g.state;
+    panel.textContent = '';
+    panel.appendChild(el('h2', { text: 'No Asteroids – Cheat-Menü' }));
+    panel.appendChild(el('div', { class: 'sub', text: 'Entf = auf/zu · nur Solo/Offline · Einstellungen bleiben gespeichert' }));
+
+    if (!g || !st) { panel.appendChild(el('div', { class: 'warn', text: 'Noch kein Spielstand geladen – starte erst ein Spiel.' })); return; }
+    if (online(g)) {
+      panel.appendChild(el('div', { class: 'warn', text: 'Online/Koop aktiv – das Menü ist gesperrt, damit es nur offline wirkt. Schließ die Lobby, dann geht es wieder.' }));
+      return;
+    }
+
+    // Geld
+    var amt = el('input', { type: 'number', min: '0', step: '1000', value: String(Math.floor(st.credits)) });
+    var free = el('input', { type: 'checkbox' }); free.checked = !!S.free;
+    free.addEventListener('change', function () { S.free = free.checked; if (S.free) used = true; save(); });
+    var inf = el('input', { type: 'checkbox' }); inf.checked = !!S.inf;
+    inf.addEventListener('change', function () { S.inf = inf.checked; if (S.inf) used = true; save(); tick(); render(); });
+    function addMoney(n) { var s = game().state; s.credits = Math.max(0, Math.floor(s.credits + n)); apply(false); }
+    panel.appendChild(section('geld', 'Geld', [
+      el('div', { class: 'row' }, [el('span', { class: 'nm', text: 'Kontostand: ' + fmt(st.credits) })]),
+      el('div', { class: 'row' }, [
+        amt,
+        el('button', { text: 'Setzen', onclick: function () { var v = Number(amt.value); if (isFinite(v) && v >= 0) { game().state.credits = Math.floor(v); apply(false); } } }),
+        el('button', { text: '+10.000', onclick: function () { addMoney(1e4); } }),
+        el('button', { text: '+1 Mio', onclick: function () { addMoney(1e6); } }),
+        el('button', { text: '+100 Mio', onclick: function () { addMoney(1e8); } })
+      ]),
+      el('label', { class: 'tg' }, [inf, el('span', { text: 'Unendlich Geld (Kontostand bleibt bei ' + fmt(S.infAmount) + ')' })]),
+      el('label', { class: 'tg' }, [free, el('span', { text: 'Gratis kaufen (Geld wird beim Kaufen nicht abgezogen)' })])
+    ]));
+
+    // Metallpreise
+    var mats = list(get(function () { return A.mats(); }));
+    var matRows = mats.map(function (m) {
+      var t = m.mat, p = Number(S.pct[t]) || 0;
+      var nm = get(function () { return A.matName(t); }) || ('Erz ' + t);
+      var out = el('span', { class: 'pct', text: (p > 0 ? '+' : '') + p + ' %' });
+      var r = el('input', { type: 'range', min: '-100', max: '1000', step: '10', value: String(p) });
+      var n = el('input', { type: 'number', min: '-100', max: '1000', step: '10', value: String(p) });
+      function setP(v, from) {
+        v = Math.max(-100, Math.min(1000, Math.round(Number(v) || 0)));
+        if (v) S.pct[t] = v; else delete S.pct[t];
+        if (v) used = true;
+        out.textContent = (v > 0 ? '+' : '') + v + ' %';
+        if (from !== r) r.value = String(v);
+        if (from !== n) n.value = String(v);
+        save();
+      }
+      r.addEventListener('input', function () { setP(r.value, r); });
+      n.addEventListener('change', function () { setP(n.value, n); });
+      return el('div', { class: 'row' }, [el('span', { class: 'nm', text: nm + ' (' + m.price + ')' }), r, n, out]);
+    });
+    var allN = el('input', { type: 'number', min: '-100', max: '1000', step: '10', value: '0' });
+    panel.appendChild(section('preise', 'Metallpreise (−100 % … +1000 %)', [
+      el('div', { class: 'row' }, [
+        el('span', { class: 'nm', text: 'Alle auf einmal:' }), allN,
+        el('button', { text: 'Für alle setzen', onclick: function () { var v = Math.max(-100, Math.min(1000, Math.round(Number(allN.value) || 0))); mats.forEach(function (m) { if (v) S.pct[m.mat] = v; else delete S.pct[m.mat]; }); if (v) used = true; save(); render(); } }),
+        el('button', { class: 'red', text: 'Zurücksetzen', onclick: function () { S.pct = {}; save(); render(); } })
+      ]),
+      el('div', { class: 'sub', text: '−100 % = wertlos, 0 % = normal, +1000 % = elfmal so viel. Gilt beim Verkaufen und in der Preisanzeige.' })
+    ].concat(matRows)));
+
+    // Upgrades
+    var groups = [
+      ['skills', 'Fähigkeiten (u. a. Glück, Ladung, Luft)', function () { return A.skills(); }, function () { return st.skills; }, true],
+      ['toolUps', 'Werkzeug-Upgrades (Schlagkraft, Tempo, Radius)', function () { return A.toolUps(); }, function () { return st.toolUps; }, true],
+      ['gunUps', 'Schiffsgeschütze', function () { return A.gunUps(); }, function () { return st.gunUps; }, true],
+      ['chargeUps', 'Sprengladungen', function () { return A.chargeUps(); }, function () { return st.chargeUps; }, false]
+    ];
+    groups.forEach(function (gr) {
+      var defs = list(get(gr[2]));
+      if (!defs.length || !get(gr[3])) return;
+      var rows = defs.map(function (d) { return levelRow(d, function () { return get(gr[3]); }, gr[4]); });
+      rows.unshift(el('div', { class: 'row' }, [
+        el('button', { text: 'Alle auf Max', onclick: function () { var o = get(gr[3]); defs.forEach(function (d) { var m = Number(d.max); if (isFinite(m)) o[d.id] = m; }); apply(gr[4]); } }),
+        el('button', { class: 'red', text: 'Alle auf 0', onclick: function () { var o = get(gr[3]); defs.forEach(function (d) { o[d.id] = 0; }); apply(gr[4]); } })
+      ]));
+      panel.appendChild(section(gr[0], gr[1], rows));
+    });
+
+    // Drohnen
+    var drones = get(function () { return A.drones(); }) || {};
+    var dUps = get(function () { return A.droneUps(); }) || {};
+    var dRows = [];
+    Object.keys(drones).forEach(function (id) {
+      var d = drones[id], have = (st.drones || []).indexOf(id) >= 0;
+      dRows.push(el('div', { class: 'row' }, [
+        el('span', { class: 'nm', text: label(d) + (have ? ' ✔' : '') }),
+        have ? null : el('button', { text: 'Holen', onclick: function () { giveDrone(id); apply(false); } })
+      ]));
+      if (have && dUps[id]) {
+        if (!st.droneUps) st.droneUps = {};
+        if (!st.droneUps[id]) st.droneUps[id] = {};
+        list(dUps[id]).forEach(function (u) {
+          var r = levelRow(u, function () { return game().state.droneUps[id]; }, false);
+          if (r) { r.style.paddingLeft = '16px'; dRows.push(r); }
+        });
+      }
+    });
+    if (dRows.length) panel.appendChild(section('drohnen', 'Drohnen', dRows));
+
+    // Freischalten
+    panel.appendChild(section('frei', 'Alles freischalten', [
+      el('div', { class: 'row' }, [
+        el('button', { text: 'Alle Werkzeuge', onclick: function () { giveTools(); apply(true); } }),
+        el('button', { text: 'Alle Drohnen', onclick: function () { Object.keys(drones).forEach(giveDrone); apply(false); } }),
+        el('button', { text: 'ALLES (inkl. Upgrades max)', onclick: function () {
+          giveTools(); Object.keys(drones).forEach(giveDrone);
+          groups.forEach(function (gr) { var o = get(gr[3]); if (!o) return; list(get(gr[2])).forEach(function (d) { var m = Number(d.max); if (isFinite(m)) o[d.id] = m; }); });
+          var s = game().state;
+          Object.keys(dUps).forEach(function (id) { if (!s.droneUps[id]) s.droneUps[id] = {}; list(dUps[id]).forEach(function (u) { var m = Number(u.max); if (isFinite(m)) s.droneUps[id][u.id] = m; }); });
+          apply(true);
+        } })
+      ]),
+      el('div', { class: 'sub', text: 'Tipp: Speichere vorher einen eigenen Spielstand, falls du später ohne Cheats weiterspielen willst.' })
+    ]));
+
+    // Erfolge
+    var ach = el('input', { type: 'checkbox' }); ach.checked = !!S.blockAch;
+    ach.addEventListener('change', function () { S.blockAch = ach.checked; save(); });
+    panel.appendChild(section('erfolge', 'Steam-Erfolge', [
+      el('label', { class: 'tg' }, [ach, el('span', { text: 'Erfolge sperren, sobald gecheatet wurde (empfohlen)' })]),
+      el('div', { class: 'sub', text: used ? 'In dieser Sitzung wurde gecheatet.' : 'Noch nicht gecheatet in dieser Sitzung.' })
+    ]));
+  }
+
+  function giveTools() {
+    var s = game().state, tools = list(get(function () { return api().tools(); }));
+    tools.forEach(function (t) {
+      if (s.tools.indexOf(t.id) < 0) s.tools.push(t.id);
+      if (s.toolsHad && s.toolsHad.indexOf(t.id) < 0) s.toolsHad.push(t.id);
+    });
+  }
+  function giveDrone(id) {
+    var s = game().state;
+    if (!s.drones) s.drones = [];
+    if (s.drones.indexOf(id) < 0) s.drones.push(id);
+    if (!s.droneUps) s.droneUps = {};
+    if (!s.droneUps[id]) {
+      var o = {}; list((api().droneUps() || {})[id]).forEach(function (u) { o[u.id] = 0; });
+      s.droneUps[id] = o;
+    }
+  }
+
+  // ---- laufende Arbeit: Geld halten, Erfolge sperren ----
+  var lastTick = 0;
+  function tick() {
+    var g = game();
+    if (!g || !g.state || online(g)) return;
+    if (S.inf && g.state.credits < S.infAmount) {
+      g.state.credits = S.infAmount; used = true;
+      var now = Date.now();
+      if (now - lastTick > 2000) { lastTick = now; try { g.refreshHub && g.refreshHub(); } catch (e) {} }
+    }
+    if (S.blockAch && (used || anyCheatOn()) && g.achievements) g.achievements.held = true;
+  }
+  setInterval(tick, 250);
+
+  // ---- Auf/Zu mit Entf ----
+  function toggle() {
+    if (!panel) {
+      var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+      panel = el('div', { id: 'nacheat' });
+      panel.hidden = true;
+      ['mousedown', 'mouseup', 'click', 'wheel', 'pointerdown', 'pointerup', 'contextmenu'].forEach(function (ev) {
+        panel.addEventListener(ev, function (e) { e.stopPropagation(); });
+      });
+      document.body.appendChild(panel);
+    }
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) {
+      try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
+      render();
+    }
+  }
+  window.addEventListener('keydown', function (e) {
+    if (e.code !== 'Delete' && e.key !== 'Delete') return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') && !(panel && panel.contains(t))) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!e.repeat) toggle();
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    if (panel && !panel.hidden && e.code === 'Escape') { panel.hidden = true; e.stopImmediatePropagation(); }
+  }, true);
+  // Kontostand im offenen Menue aktuell halten
+  setInterval(function () { if (panel && !panel.hidden && !panel.contains(document.activeElement)) render(); }, 1500);
+})();
